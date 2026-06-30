@@ -711,7 +711,10 @@ export function EventSummaryPage() {
     acumN + stereoRecordN + channelsRecordN + lightmanN;
   // Card-bottom display total = everything in the card.
   const additionalExpensesTotal = fixedAdditionalTotal + extraExpensesTotal;
-  const clubOthersIncome = fixedAdditionalTotal;
+  // Extra expenses are paid by the club but billed to the producer — like the
+  // fixed items above. The club is reimbursed (income side) so they cancel out
+  // the matching club expense; the producer absorbs them in `producerExpenses`.
+  const clubOthersIncome = fixedAdditionalTotal + extraExpensesTotal;
   const clubTotalRevenue = clubTicketIncome + barIncome + clubOthersIncome;
   const expenses =
     staffTotal + clubCampaignExpense + barExp + extraExpensesTotal;
@@ -738,7 +741,7 @@ export function EventSummaryPage() {
       channels_record: channelsRecordN,
       lightman: lightmanN,
       extra_expenses_total: extraExpensesTotal,
-      producer_additional_expenses: fixedAdditionalTotal,
+      producer_additional_expenses: fixedAdditionalTotal + extraExpensesTotal,
       club_extra_expenses: extraExpensesTotal,
     };
   }, [
@@ -766,7 +769,8 @@ export function EventSummaryPage() {
       : ticketBaseForDeal - clubTicketShare;
   const producerCampaignExpense =
     campaignAmountN * (producerCampaignPct / 100);
-  const producerExpenses = producerCampaignExpense + fixedAdditionalTotal;
+  const producerExpenses =
+    producerCampaignExpense + fixedAdditionalTotal + extraExpensesTotal;
   const producerNet = producerTicketShare - producerExpenses;
   const producerNetExVat = producerNet / (1 + VAT_RATE);
 
@@ -1160,7 +1164,7 @@ export function EventSummaryPage() {
             </div>
             {clubOthersIncome > 0 && (
               <div>
-                החזר הוצאות (סטריאו / ערוצים / תאורן):{" "}
+                החזר הוצאות (נגבה מהמפיק):{" "}
                 <span dir="ltr">{formatMoney(clubOthersIncome)}</span>
               </div>
             )}
@@ -1271,7 +1275,12 @@ export function EventSummaryPage() {
                 if (!summary || exportingInvoice) return;
                 setExportingInvoice(true);
                 try {
-                  await downloadProducerInvoice(event, summary, tickets);
+                  await downloadProducerInvoice(
+                    event,
+                    summary,
+                    tickets,
+                    extraExpenses,
+                  );
                 } catch (err) {
                   console.error("invoice export failed", err);
                   await ask(
@@ -1381,6 +1390,14 @@ export function EventSummaryPage() {
             <div>
               תאורן: <span dir="ltr">{formatMoney(lightmanN)}</span>
             </div>
+            {extraExpenses.map((e) => (
+              <div key={e.id}>
+                <span className="row-value" dir="auto">
+                  {e.name?.trim() || "הוצאה ללא שם"}
+                </span>
+                : <span dir="ltr">{formatMoney(e.amount)}</span>
+              </div>
+            ))}
             <div
               style={{
                 fontWeight: 600,
@@ -1465,6 +1482,7 @@ export function EventSummaryPage() {
           event={event}
           summary={summary}
           tickets={tickets}
+          extraExpenses={extraExpenses}
           producerEmail={producerEmail}
           sender={sender}
           onClose={() => setSendInvoiceOpen(false)}

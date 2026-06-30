@@ -5,6 +5,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import type {
   EventSummaryRow,
   EventWithProducer,
+  SummaryExtraExpenseRow,
   SummaryTicketRow,
 } from "../../db/types";
 import { OZEN_SOURCE, VAT_RATE, ozenCommission } from "./summariesRepo";
@@ -95,6 +96,7 @@ export function computeInvoice(
   event: EventWithProducer,
   summary: EventSummaryRow,
   tickets: SummaryTicketRow[],
+  extraExpenses: SummaryExtraExpenseRow[] = [],
 ) {
   const presale = tickets.filter((t) => t.kind === "presale");
   const boxOffice = tickets.filter((t) => t.kind === "box_office");
@@ -126,6 +128,10 @@ export function computeInvoice(
   const stereo = summary.stereo_record ?? 0;
   const channels = summary.channels_record ?? 0;
   const lightman = summary.lightman ?? 0;
+  const extraExpensesTotal = extraExpenses.reduce(
+    (s, e) => s + (Number(e.amount) || 0),
+    0,
+  );
 
   const producerNet =
     producerTicketShare -
@@ -133,7 +139,8 @@ export function computeInvoice(
     acum -
     stereo -
     channels -
-    lightman;
+    lightman -
+    extraExpensesTotal;
   const producerNetExVat = producerNet / (1 + VAT_RATE);
 
   return {
@@ -149,6 +156,7 @@ export function computeInvoice(
     stereo,
     channels,
     lightman,
+    extraExpenses,
     producerNet,
     producerNetExVat,
   };
@@ -242,6 +250,7 @@ function renderDeductions(
   stereo: number,
   channels: number,
   lightman: number,
+  extraExpenses: SummaryExtraExpenseRow[],
 ): string {
   const rows: Array<[string, number]> = [];
   if (producerCampaign > 0) rows.push(["חלק המפיק מהקמפיין", producerCampaign]);
@@ -249,6 +258,10 @@ function renderDeductions(
   if (stereo > 0) rows.push(["הקלטת סטריאו", stereo]);
   if (channels > 0) rows.push(["הקלטת ערוצים", channels]);
   if (lightman > 0) rows.push(["תאורן", lightman]);
+  for (const e of extraExpenses) {
+    const amount = Number(e.amount) || 0;
+    if (amount > 0) rows.push([escapeHtml(e.name?.trim() || "הוצאה"), amount]);
+  }
   if (rows.length === 0) return "";
   return `
     <table class="totals-table">
@@ -274,8 +287,9 @@ function buildInvoiceHtml(
   summary: EventSummaryRow,
   tickets: SummaryTicketRow[],
   logoSrc: string | null,
+  extraExpenses: SummaryExtraExpenseRow[],
 ): string {
-  const i = computeInvoice(event, summary, tickets);
+  const i = computeInvoice(event, summary, tickets, extraExpenses);
 
   const presaleBlocks =
     renderPresaleBlocks(i.presale, i.presaleSources) ||
@@ -287,6 +301,7 @@ function buildInvoiceHtml(
     i.stereo,
     i.channels,
     i.lightman,
+    i.extraExpenses,
   );
 
   return fillTemplate(invoiceTemplate, {
@@ -335,9 +350,10 @@ export async function generateProducerInvoicePdf(
   event: EventWithProducer,
   summary: EventSummaryRow,
   tickets: SummaryTicketRow[],
+  extraExpenses: SummaryExtraExpenseRow[] = [],
 ): Promise<Uint8Array> {
   const logoSrc = await getLogoDataUrl();
-  const html = buildInvoiceHtml(event, summary, tickets, logoSrc);
+  const html = buildInvoiceHtml(event, summary, tickets, logoSrc, extraExpenses);
 
   const host = document.createElement("div");
   host.style.cssText =
@@ -422,8 +438,14 @@ export async function downloadProducerInvoice(
   event: EventWithProducer,
   summary: EventSummaryRow,
   tickets: SummaryTicketRow[],
+  extraExpenses: SummaryExtraExpenseRow[] = [],
 ): Promise<void> {
-  const bytes = await generateProducerInvoicePdf(event, summary, tickets);
+  const bytes = await generateProducerInvoicePdf(
+    event,
+    summary,
+    tickets,
+    extraExpenses,
+  );
   const safeName = (event.name ?? "event").replace(/[\\/:*?"<>|]/g, "_");
   const defaultPath = `סיכום_אירוע_${safeName}_${event.date}.pdf`;
   const path = await save({
