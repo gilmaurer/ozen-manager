@@ -8,7 +8,7 @@ import { Modal } from "./Modal";
 
 export interface DialogApi {
   ask: (message: string) => Promise<boolean>;
-  notify: (message: string) => Promise<void>;
+  notify: (message: string, title?: string) => Promise<void>;
   run: (op: () => Promise<void>) => Promise<boolean>;
 }
 
@@ -28,6 +28,7 @@ type AskState = {
 type NotifyState = {
   kind: "notify";
   message: string;
+  title: string;
   resolve: () => void;
 };
 type DialogState = AskState | NotifyState;
@@ -35,9 +36,9 @@ type DialogState = AskState | NotifyState;
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DialogState | null>(null);
 
-  const notify = (message: string): Promise<void> =>
+  const notify = (message: string, title = "שגיאה"): Promise<void> =>
     new Promise<void>((resolve) => {
-      setState({ kind: "notify", message, resolve });
+      setState({ kind: "notify", message, title, resolve });
     });
 
   const api: DialogApi = {
@@ -75,7 +76,13 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       {children}
       <Modal
         open={!!state}
-        title={state?.kind === "ask" ? "אישור" : "שגיאה"}
+        title={
+          state?.kind === "ask"
+            ? "אישור"
+            : state?.kind === "notify"
+              ? state.title
+              : "שגיאה"
+        }
         onClose={() => close(false)}
       >
         <p

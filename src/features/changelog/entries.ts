@@ -6,6 +6,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "1.4.2",
+    date: "2026-07-06",
+    items: [
+      "תיקון: ייצוא סיכום אירוע למפיק (PDF) נכשל כאשר הקובץ באותו שם היה פתוח בתוכנה אחרת (למשל צופה PDF); כעת הסיכום נשמר אוטומטית בשם חלופי והמשתמש מקבל הודעה על השם שבו נשמר",
+    ],
+  },
+  {
     version: "1.4.1",
     date: "2026-06-30",
     items: [

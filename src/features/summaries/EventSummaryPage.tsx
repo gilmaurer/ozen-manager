@@ -418,7 +418,7 @@ export function EventSummaryPage() {
   const { id } = useParams<{ id: string }>();
   const eventId = Number(id);
   const navigate = useNavigate();
-  const { ask } = useDialog();
+  const { ask, notify } = useDialog();
   const [event, setEvent] = useState<EventWithProducer | null>(null);
   const [summary, setSummary] = useState<EventSummaryRow | null>(null);
   const [tickets, setTickets] = useState<SummaryTicketRow[]>([]);
@@ -1275,12 +1275,20 @@ export function EventSummaryPage() {
                 if (!summary || exportingInvoice) return;
                 setExportingInvoice(true);
                 try {
-                  await downloadProducerInvoice(
+                  const res = await downloadProducerInvoice(
                     event,
                     summary,
                     tickets,
                     extraExpenses,
                   );
+                  if (res && res.savedPath !== res.requestedPath) {
+                    const savedName =
+                      res.savedPath.split(/[\\/]/).pop() ?? res.savedPath;
+                    await notify(
+                      `הקובץ המקורי היה פתוח בתוכנה אחרת, לכן הסיכום נשמר בשם:\n${savedName}`,
+                      "הסיכום נשמר",
+                    );
+                  }
                 } catch (err) {
                   console.error("invoice export failed", err);
                   await ask(

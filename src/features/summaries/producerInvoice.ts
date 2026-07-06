@@ -434,12 +434,20 @@ export async function generateProducerInvoicePdf(
   }
 }
 
+export interface ProducerInvoiceSaveResult {
+  /** The path the user picked in the save dialog. */
+  requestedPath: string;
+  /** The path actually written — differs from requestedPath when the picked
+   *  file was locked (open elsewhere) and we fell back to a suffixed name. */
+  savedPath: string;
+}
+
 export async function downloadProducerInvoice(
   event: EventWithProducer,
   summary: EventSummaryRow,
   tickets: SummaryTicketRow[],
   extraExpenses: SummaryExtraExpenseRow[] = [],
-): Promise<void> {
+): Promise<ProducerInvoiceSaveResult | null> {
   const bytes = await generateProducerInvoicePdf(
     event,
     summary,
@@ -452,9 +460,10 @@ export async function downloadProducerInvoice(
     defaultPath,
     filters: [{ name: "PDF", extensions: ["pdf"] }],
   });
-  if (!path) return;
-  await invoke("write_file_bytes", {
+  if (!path) return null;
+  const savedPath = await invoke<string>("write_file_bytes", {
     path,
     bytes: Array.from(bytes),
   });
+  return { requestedPath: path, savedPath };
 }
