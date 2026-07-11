@@ -670,10 +670,7 @@ export function EventSummaryPage() {
     presale.filter((r) => r.source === OZEN_SOURCE),
   );
   const barIncome = Number(barIncomeInput) || 0;
-  const barVatExpense = barIncome * VAT_RATE;
-  const barOperatingExpense = barIncome * (1 - VAT_RATE) * 0.25;
-  const barExp = barVatExpense + barOperatingExpense;
-  const barTotal = barIncome - barExp;
+  const barTotal = barIncome;
   const counterN = counter === "" ? null : Number(counter);
   const perHead =
     counterN !== null && counterN > 0 && Number.isFinite(counterN)
@@ -716,8 +713,7 @@ export function EventSummaryPage() {
   // the matching club expense; the producer absorbs them in `producerExpenses`.
   const clubOthersIncome = fixedAdditionalTotal + extraExpensesTotal;
   const clubTotalRevenue = clubTicketIncome + barIncome + clubOthersIncome;
-  const expenses =
-    staffTotal + clubCampaignExpense + barExp + extraExpensesTotal;
+  const expenses = staffTotal + clubCampaignExpense + extraExpensesTotal;
   const clubNet = clubTotalRevenue - expenses;
 
   const actualAggregate = useMemo(() => {
@@ -966,14 +962,6 @@ export function EventSummaryPage() {
             הכנסות ברוטו: <span dir="ltr">{formatMoney(barIncome)}</span>
           </div>
           <div>
-            מע"מ בר ({Math.round(VAT_RATE * 100)}%):{" "}
-            <span dir="ltr">{formatMoney(barVatExpense)}</span>
-          </div>
-          <div>
-            הוצאות בר (25% מהכנסה ללא מע"מ):{" "}
-            <span dir="ltr">{formatMoney(barOperatingExpense)}</span>
-          </div>
-          <div>
             נטו הכנסות בר:{" "}
             <span dir="ltr">{formatMoney(barTotal)}</span>
           </div>
@@ -1199,14 +1187,6 @@ export function EventSummaryPage() {
                   <span dir="ltr">{formatMoney(campaignAmountN)}</span>)
                 </span>
               )}
-            </div>
-            <div>
-              מע"מ בר ({Math.round(VAT_RATE * 100)}%):{" "}
-              <span dir="ltr">{formatMoney(barVatExpense)}</span>
-            </div>
-            <div>
-              הוצאות בר (25%):{" "}
-              <span dir="ltr">{formatMoney(barOperatingExpense)}</span>
             </div>
             {extraExpenses.map((e) => (
               <div key={e.id}>
