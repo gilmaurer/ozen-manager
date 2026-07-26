@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import type { TicketSourceConfig } from "./summariesRepo";
 
 export interface ParsedTicketRow {
   price: number;
@@ -12,8 +13,6 @@ export interface ParseResult {
   skippedCount: number;
   warning?: string;
 }
-
-const VALID_STATUSES = new Set(["completed", "processing"]);
 
 function findKey(
   row: Record<string, unknown>,
@@ -33,7 +32,10 @@ function parsePrice(v: unknown): number | null {
   return null;
 }
 
-export async function parseTicketCsv(file: File): Promise<ParseResult> {
+export async function parseTicketCsv(
+  file: File,
+  source: TicketSourceConfig,
+): Promise<ParseResult> {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: "array" });
   const sheet = wb.Sheets[wb.SheetNames[0]];
@@ -46,18 +48,20 @@ export async function parseTicketCsv(file: File): Promise<ParseResult> {
   }
 
   const sample = rows[0];
-  const statusKey = findKey(sample, "Order Status");
-  const priceKey = findKey(sample, "Ticket Total");
+  const statusKey = findKey(sample, source.statusHeader);
+  const priceKey = findKey(sample, source.priceHeader);
+  const validStatuses = new Set(source.validStatuses);
 
   let warning: string | undefined;
-  if (!statusKey) warning = "לא נמצאה עמודת Order Status — נטענו כל השורות";
+  if (!statusKey)
+    warning = `לא נמצאה עמודת ${source.statusHeader} — נטענו כל השורות`;
   if (!priceKey) {
     return {
       rows: [],
       totalTickets: 0,
       totalRevenue: 0,
       skippedCount: rows.length,
-      warning: "לא נמצאה עמודת Ticket Total בקובץ",
+      warning: `לא נמצאה עמודת ${source.priceHeader} בקובץ`,
     };
   }
 
@@ -67,7 +71,7 @@ export async function parseTicketCsv(file: File): Promise<ParseResult> {
   for (const row of rows) {
     if (statusKey) {
       const status = String(row[statusKey] ?? "").trim().toLowerCase();
-      if (!VALID_STATUSES.has(status)) {
+      if (!validStatuses.has(status)) {
         skippedCount++;
         continue;
       }

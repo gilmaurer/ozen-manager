@@ -7,6 +7,7 @@ import { supabase } from "../../db/supabase";
 import { withRetry } from "../../services/network";
 
 export const OZEN_SOURCE = "אתר האוזן";
+export const GOOUT_SOURCE = "GoOut";
 export const OZEN_COMMISSION_RATE = 0.06;
 export const VAT_RATE = 0.18;
 
@@ -17,6 +18,35 @@ export function round2(n: number): number {
 export function ozenCommission(price: number, quantity: number): number {
   return round2(price * quantity * OZEN_COMMISSION_RATE);
 }
+
+/** A ticketing source the presale CSV upload can import from. */
+export interface TicketSourceConfig {
+  key: string; // stored `source` value on summary_tickets
+  label: string; // label shown in the upload picker
+  statusHeader: string; // CSV column header holding the row status
+  validStatuses: string[]; // lowercased statuses to keep (others skipped)
+  priceHeader: string; // CSV column header holding the per-ticket price
+  commissionRate: number; // fraction of revenue charged as commission
+}
+
+export const TICKET_SOURCES: TicketSourceConfig[] = [
+  {
+    key: OZEN_SOURCE,
+    label: OZEN_SOURCE,
+    statusHeader: "Order Status",
+    validStatuses: ["completed", "processing"],
+    priceHeader: "Ticket Total",
+    commissionRate: OZEN_COMMISSION_RATE,
+  },
+  {
+    key: GOOUT_SOURCE,
+    label: GOOUT_SOURCE,
+    statusHeader: "status",
+    validStatuses: ["accepted"],
+    priceHeader: "payment_sum",
+    commissionRate: 0,
+  },
+];
 
 export async function getSummaryForEvent(
   eventId: number,
@@ -324,13 +354,17 @@ export async function listSummaryAggregates(): Promise<
 export async function replacePresaleTickets(
   summaryId: number,
   rows: Array<{ price: number; quantity: number }>,
+  source: TicketSourceConfig,
 ): Promise<void> {
   return withRetry(async () => {
+    // Scope the replace to this source so uploading one source's CSV
+    // does not wipe presale rows imported from another source.
     const { error: delErr } = await supabase
       .from("summary_tickets")
       .delete()
       .eq("summary_id", summaryId)
-      .eq("kind", "presale");
+      .eq("kind", "presale")
+      .eq("source", source.key);
     if (delErr) throw delErr;
     if (rows.length === 0) return;
     const payload = rows.map((r) => ({
@@ -338,8 +372,8 @@ export async function replacePresaleTickets(
       kind: "presale" as const,
       price: r.price,
       quantity: r.quantity,
-      source: OZEN_SOURCE,
-      commission: ozenCommission(r.price, r.quantity),
+      source: source.key,
+      commission: round2(r.price * r.quantity * source.commissionRate),
     }));
     const { error: insErr } = await supabase
       .from("summary_tickets")

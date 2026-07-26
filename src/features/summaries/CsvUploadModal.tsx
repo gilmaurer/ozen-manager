@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Modal } from "../../components/Modal";
 import { parseTicketCsv, ParseResult } from "./parseTicketCsv";
-import { ozenCommission, replacePresaleTickets } from "./summariesRepo";
+import {
+  replacePresaleTickets,
+  round2,
+  TICKET_SOURCES,
+  TicketSourceConfig,
+} from "./summariesRepo";
 
 interface Props {
   open: boolean;
@@ -11,19 +16,23 @@ interface Props {
 }
 
 export function CsvUploadModal({ open, summaryId, onClose, onSaved }: Props) {
+  const [source, setSource] = useState<TicketSourceConfig>(TICKET_SOURCES[0]);
+  const [file, setFile] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<ParseResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const showCommission = source.commissionRate > 0;
+  const rowCommission = (price: number, quantity: number) =>
+    round2(price * quantity * source.commissionRate);
+
+  async function parseWith(f: File, src: TicketSourceConfig) {
     setParsing(true);
     setError(null);
     setResult(null);
     try {
-      const r = await parseTicketCsv(file);
+      const r = await parseTicketCsv(f, src);
       setResult(r);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -32,12 +41,24 @@ export function CsvUploadModal({ open, summaryId, onClose, onSaved }: Props) {
     }
   }
 
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setFile(f);
+    await parseWith(f, source);
+  }
+
+  async function handleSourceChange(src: TicketSourceConfig) {
+    setSource(src);
+    if (file) await parseWith(file, src);
+  }
+
   async function handleConfirm() {
     if (!result) return;
     setSaving(true);
     setError(null);
     try {
-      await replacePresaleTickets(summaryId, result.rows);
+      await replacePresaleTickets(summaryId, result.rows, source);
       await onSaved();
       handleCloseReset();
     } catch (err) {
@@ -48,6 +69,8 @@ export function CsvUploadModal({ open, summaryId, onClose, onSaved }: Props) {
   }
 
   function handleCloseReset() {
+    setSource(TICKET_SOURCES[0]);
+    setFile(null);
     setResult(null);
     setError(null);
     onClose();
@@ -55,6 +78,33 @@ export function CsvUploadModal({ open, summaryId, onClose, onSaved }: Props) {
 
   return (
     <Modal open={open} title="העלאת CSV של כרטיסים" onClose={handleCloseReset}>
+      <div className="form-row single">
+        <div>
+          <label>מקור</label>
+          <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+            {TICKET_SOURCES.map((s) => (
+              <label
+                key={s.key}
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  alignItems: "center",
+                  fontWeight: "normal",
+                }}
+              >
+                <input
+                  type="radio"
+                  name="csv-source"
+                  checked={source.key === s.key}
+                  onChange={() => handleSourceChange(s)}
+                  disabled={parsing || saving}
+                />
+                <span dir="auto">{s.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
       <div className="form-row single">
         <div>
           <label>בחר קובץ CSV</label>
@@ -82,12 +132,16 @@ export function CsvUploadModal({ open, summaryId, onClose, onSaved }: Props) {
             dir="ltr"
           >
             {result.totalTickets} tickets · {result.totalRevenue.toFixed(2)} ₪
-            {" · "}
-            commission{" "}
-            {result.rows
-              .reduce((s, r) => s + ozenCommission(r.price, r.quantity), 0)
-              .toFixed(2)}{" "}
-            ₪
+            {showCommission && (
+              <>
+                {" · "}
+                commission{" "}
+                {result.rows
+                  .reduce((s, r) => s + rowCommission(r.price, r.quantity), 0)
+                  .toFixed(2)}{" "}
+                ₪
+              </>
+            )}
             {result.skippedCount > 0 ? ` · ${result.skippedCount} skipped` : ""}
           </div>
           {result.rows.length === 0 ? (
@@ -98,7 +152,9 @@ export function CsvUploadModal({ open, summaryId, onClose, onSaved }: Props) {
                 <tr>
                   <th>מחיר</th>
                   <th>כמות</th>
-                  <th>עמלה (6%)</th>
+                  {showCommission && (
+                    <th>עמלה ({Math.round(source.commissionRate * 100)}%)</th>
+                  )}
                   <th>סה"כ</th>
                 </tr>
               </thead>
@@ -111,9 +167,11 @@ export function CsvUploadModal({ open, summaryId, onClose, onSaved }: Props) {
                     <td dir="ltr" style={{ textAlign: "start" }}>
                       {r.quantity}
                     </td>
-                    <td dir="ltr" style={{ textAlign: "start" }}>
-                      {ozenCommission(r.price, r.quantity).toFixed(2)} ₪
-                    </td>
+                    {showCommission && (
+                      <td dir="ltr" style={{ textAlign: "start" }}>
+                        {rowCommission(r.price, r.quantity).toFixed(2)} ₪
+                      </td>
+                    )}
                     <td dir="ltr" style={{ textAlign: "start" }}>
                       {(r.price * r.quantity).toFixed(2)} ₪
                     </td>

@@ -15,6 +15,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { useDialog } from "../../components/dialog";
 import { formatDate } from "../../utils/format";
 import {
+  GOOUT_SOURCE,
   OZEN_SOURCE,
   VAT_RATE,
   deleteExtraExpense,
@@ -654,6 +655,7 @@ export function EventSummaryPage() {
   const knownSources = useMemo(() => {
     const set = new Set<string>();
     set.add(OZEN_SOURCE);
+    set.add(GOOUT_SOURCE);
     for (const t of tickets) {
       const s = t.source?.trim();
       if (s) set.add(s);
