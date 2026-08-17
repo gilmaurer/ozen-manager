@@ -1,6 +1,9 @@
 import type { EventRow } from "../../db/types";
 
-type DealFields = Pick<EventRow, "deal_type" | "deal" | "deal_fit_price">;
+export type DealFields = Pick<
+  EventRow,
+  "deal_type" | "deal" | "deal_fit_price"
+>;
 
 export function clubTicketShareOf(
   event: DealFields,

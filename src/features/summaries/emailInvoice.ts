@@ -72,12 +72,14 @@ export function useCurrentSender(): CurrentSender | null {
 
 // Placeholder template — swap these once the real copy is decided.
 // Available placeholders: {{producer_name}}, {{event_name}}, {{event_date}},
-// {{amount_incl_vat}}, {{amount_ex_vat}}, {{sender_name}}.
+// {{amount_label}}, {{amount_incl_vat}}, {{amount_ex_vat}}, {{sender_name}}.
+// {{amount_label}} flips when the producer collected external sales and owes
+// the club money instead of the other way round.
 export const DEFAULT_SUBJECT = 'סיכום אירוע: {{event_name}} — {{event_date}}';
 export const DEFAULT_BODY =
   `שלום {{producer_name}},\n\n` +
   `מצורף סיכום אירוע עבור {{event_name}} מיום {{event_date}}.\n` +
-  `סכום לתשלום (כולל מע"מ): {{amount_incl_vat}}\n` +
+  `{{amount_label}} (כולל מע"מ): {{amount_incl_vat}}\n` +
   `סכום לא כולל מע"מ: {{amount_ex_vat}}\n\n` +
   `בברכה,\n{{sender_name}}`;
 

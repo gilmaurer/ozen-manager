@@ -103,6 +103,9 @@
     font-weight: 700;
     padding: 10px;
   }
+  /* Balance flipped: the producer owes the club rather than the other way round. */
+  .invoice .grand-total-table.owes { border-color: #9a1c1c; }
+  .invoice .grand-total-table.owes .grand-total-row td { background: #9a1c1c; }
   .invoice .subdued-row td {
     background: #ffffff;
     color: #333;
@@ -158,6 +161,7 @@
         <td class="amount">{{TICKET_BASE}}</td>
       </tr>
       {{CLUB_SHARE_ROW}}
+      {{EXTERNAL_SHARE_ROW}}
       <tr class="subtotal-row">
         <td>חלק המפיק מהכרטיסים</td>
         <td class="amount">{{PRODUCER_TICKET_SHARE}}</td>
@@ -167,10 +171,10 @@
 
   {{DEDUCTIONS_HTML}}
 
-  <table class="totals-table grand-total-table">
+  <table class="totals-table grand-total-table {{GRAND_TOTAL_CLASS}}">
     <tbody>
       <tr class="grand-total-row">
-        <td>סה"כ תשלום לאמן (כולל מע"מ)</td>
+        <td>{{GRAND_TOTAL_LABEL}}</td>
         <td class="amount">{{PRODUCER_NET}}</td>
       </tr>
       <tr class="subdued-row">
@@ -181,6 +185,6 @@
   </table>
 
   <div class="footer">
-    אנא העבירו במייל חוזר דרישת תשלום / חשבונית עבור האוזן השלישית לייב בע"מ ח.פ 514165398
+    {{FOOTER_TEXT}}
   </div>
 </div>

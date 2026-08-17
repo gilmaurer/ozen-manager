@@ -20,12 +20,12 @@ import { formatDate } from "../../utils/format";
 import { InlineStatusSelect } from "../events/InlineStatusSelect";
 import { useEnums } from "../../services/enums";
 import { useDialog } from "../../components/dialog";
-import { clubTicketShareOf } from "../events/dealCalc";
 import {
   listSummaryAggregates,
   SummaryAggregate,
   VAT_RATE,
 } from "../summaries/summariesRepo";
+import { computeSettlement, type Settlement } from "../summaries/settlement";
 import {
   pickAndUploadInvoice,
   pickAndUploadPaymentProof,
@@ -342,38 +342,43 @@ export function PaymentsPage() {
     return sort.dir === "asc" ? " ↑" : " ↓";
   }
 
+  function settlementFor(e: EventWithProducer): Settlement {
+    const a = aggs.get(e.id);
+    return computeSettlement(e, {
+      presaleRevenue: a?.presale_revenue ?? 0,
+      presaleCommissions: a?.presale_commissions ?? 0,
+      boxOfficeRevenue: a?.box_office_revenue ?? 0,
+      externalPresaleRevenue: a?.external_presale_revenue ?? 0,
+      externalPresaleCommissions: a?.external_presale_commissions ?? 0,
+      // The four fixed items plus the manual extras — the producer is billed for
+      // both (same basis as the summary page and the producer PDF).
+      producerAdditionalExpenses:
+        (a?.producer_additional_expenses ?? 0) + (a?.club_extra_expenses ?? 0),
+    });
+  }
+
   function totalsForIncoming(e: EventWithProducer): ProducerTotals {
     // Fixed-price deals: the club is owed the agreed fixed price.
     if (e.deal_type === "fit_price") {
       const amount = e.deal_fit_price ?? 0;
       return { net: amount, netExVat: amount / (1 + VAT_RATE) };
     }
+    const s = settlementFor(e);
     // Split deals marked "waiting payment to club": the club is owed its share
-    // of ticket revenue.
-    const a = aggs.get(e.id);
-    const presaleRevenue = a?.presale_revenue ?? 0;
-    const presaleCommissions = a?.presale_commissions ?? 0;
-    const boxOfficeRevenue = a?.box_office_revenue ?? 0;
-    const ticketBase = presaleRevenue - presaleCommissions + boxOfficeRevenue;
-    const clubShare = clubTicketShareOf(e, ticketBase);
-    return { net: clubShare, netExVat: clubShare / (1 + VAT_RATE) };
+    // of ticket revenue. Once part of the sales ran through an external site the
+    // producer's own share and expenses net against it, so use the settlement
+    // balance; with no external rows nothing records that the producer collected
+    // anything, so keep charging them the club's full share.
+    const net =
+      s.externalHeldByProducer > 0 ? s.transferToClub : s.clubTicketShare;
+    return { net, netExVat: net / (1 + VAT_RATE) };
   }
 
   function totalsFor(e: EventWithProducer): ProducerTotals {
-    const a = aggs.get(e.id);
-    const presaleRevenue = a?.presale_revenue ?? 0;
-    const presaleCommissions = a?.presale_commissions ?? 0;
-    const boxOfficeRevenue = a?.box_office_revenue ?? 0;
-    const ticketBase = presaleRevenue - presaleCommissions + boxOfficeRevenue;
-    const clubShare = clubTicketShareOf(e, ticketBase);
-    const producerTicketShare =
-      e.deal_type === "fit_price" ? ticketBase : ticketBase - clubShare;
-    const campaignAmount = e.campaign_amount ?? 0;
-    const campaignPct = e.campaign ?? 0;
-    const producerCampaign = campaignAmount * (campaignPct / 100);
-    const extras = a?.producer_additional_expenses ?? 0;
-    const net = producerTicketShare - producerCampaign - extras;
-    return { net, netExVat: net / (1 + VAT_RATE) };
+    // Signed: negative means the producer holds more than their share and owes
+    // the club the difference.
+    const s = settlementFor(e);
+    return { net: s.net, netExVat: s.netExVat };
   }
 
   async function handleStatusChange(e: EventWithProducer, next: EventStatus) {

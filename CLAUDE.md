@@ -70,6 +70,8 @@ create policy "allowed users can read"  on public.your_table for select to authe
 create policy "allowed users can write" on public.your_table for all    to authenticated using (public.is_allowed_user()) with check (public.is_allowed_user());
 ```
 
+`summary_tickets.source_type` (`internal` | `external`) records **who collected the money**, not who sold the ticket. `internal` = the club holds the cash (its own site, GoOut, box office) — the historical behaviour and the default for every existing row. `external` = a presale row sold on another site whose money went straight to the producer. The club still earns its full deal share of external sales (they stay in the ticket base); the producer's payable is netted down by the external cash they already hold, and when that flips the balance the producer owes the club the difference. The one calculation lives in `src/features/summaries/settlement.ts#computeSettlement` — the summary page, the producer PDF/email and the payments page all call it. Do not re-derive the settlement formula anywhere else.
+
 `event_forecasts` holds frozen prediction snapshots — one per event, written the first time `freezeForecast` is called (`src/features/forecast/forecastsRepo.ts`). The summary page calls `freezeForecast` on mount; once a row exists it is never overwritten, so edits to source summaries do not ripple through to forecasts that already used them.
 
 ## Auth flow

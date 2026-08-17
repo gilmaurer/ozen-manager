@@ -8,15 +8,17 @@ import type {
   StaffRow,
   SummaryExtraExpenseRow,
   SummaryTicketRow,
+  TicketSourceType,
 } from "../../db/types";
 import { getEvent } from "../events/eventsRepo";
-import { clubTicketShareOf, dealLabel } from "../events/dealCalc";
+import { dealLabel } from "../events/dealCalc";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useDialog } from "../../components/dialog";
 import { formatDate } from "../../utils/format";
 import {
   GOOUT_SOURCE,
   OZEN_SOURCE,
+  SOURCE_TYPE_LABELS,
   VAT_RATE,
   deleteExtraExpense,
   deleteSummary,
@@ -24,6 +26,7 @@ import {
   ensureSummaryForEvent,
   insertExtraExpense,
   insertTicket,
+  isExternalTicket,
   listExtraExpenses,
   listTickets,
   ozenCommission,
@@ -31,6 +34,7 @@ import {
   updateSummary,
   updateTicket,
 } from "./summariesRepo";
+import { computeSettlement } from "./settlement";
 import { listEventWorkers, workerCost } from "./eventWorkersRepo";
 import { EventWorkersCard } from "./EventWorkersCard";
 import { listStaff } from "../staff/staffRepo";
@@ -69,8 +73,12 @@ function TicketRow({
   const [price, setPrice] = useState(String(row.price));
   const [quantity, setQuantity] = useState(String(row.quantity));
   const [source, setSource] = useState(row.source);
+  const [sourceType, setSourceType] = useState<TicketSourceType>(
+    row.source_type ?? "internal",
+  );
   const [commission, setCommission] = useState(String(row.commission ?? 0));
 
+  const isPresale = row.kind === "presale";
   const isOzen = row.source === OZEN_SOURCE;
   const priceN = Number(price) || 0;
   const quantityN = Number(quantity) || 0;
@@ -120,6 +128,12 @@ function TicketRow({
       setCommission(String(c));
     }
     await updateTicket(row.id, patch);
+    await onChanged();
+  }
+  async function saveSourceType(next: TicketSourceType) {
+    setSourceType(next);
+    if (next === (row.source_type ?? "internal")) return;
+    await updateTicket(row.id, { source_type: next });
     await onChanged();
   }
   async function saveCommission() {
@@ -172,6 +186,20 @@ function TicketRow({
           list={sourceListId}
         />
       </td>
+      {isPresale && (
+        <td>
+          <select
+            value={sourceType}
+            onChange={(e) =>
+              saveSourceType(e.target.value as TicketSourceType)
+            }
+            title='חיצוני — הכסף נגבה ע"י המפיק'
+          >
+            <option value="internal">{SOURCE_TYPE_LABELS.internal}</option>
+            <option value="external">{SOURCE_TYPE_LABELS.external}</option>
+          </select>
+        </td>
+      )}
       {withCommission && (
         <td>
           <input
@@ -270,6 +298,7 @@ interface AddRowModalProps {
     price: number,
     quantity: number,
     source: string,
+    sourceType: TicketSourceType,
     commission: number,
   ) => Promise<void>;
 }
@@ -286,6 +315,7 @@ function AddRowModal({
   const [price, setPrice] = useState("");
   const [quantity, setQuantity] = useState("");
   const [source, setSource] = useState(defaultSource);
+  const [sourceType, setSourceType] = useState<TicketSourceType>("internal");
   const [commission, setCommission] = useState("0");
   const [submitting, setSubmitting] = useState(false);
 
@@ -294,9 +324,11 @@ function AddRowModal({
       setPrice("");
       setQuantity("");
       setSource(defaultSource);
+      setSourceType("internal");
       setCommission("0");
     } else {
       setSource(defaultSource);
+      setSourceType("internal");
       setCommission("0");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -330,7 +362,7 @@ function AddRowModal({
     }
     setSubmitting(true);
     try {
-      await onSubmit(p, q, s, c);
+      await onSubmit(p, q, s, showCommission ? sourceType : "internal", c);
       onClose();
     } finally {
       setSubmitting(false);
@@ -370,7 +402,7 @@ function AddRowModal({
               />
             </div>
           </div>
-          <div className="form-row single">
+          <div className={showCommission ? "form-row" : "form-row single"}>
             <div>
               <label>מקור מכירה</label>
               <input
@@ -382,6 +414,25 @@ function AddRowModal({
                 required
               />
             </div>
+            {showCommission && (
+              <div>
+                <label>סוג מקור</label>
+                <select
+                  value={sourceType}
+                  onChange={(e) =>
+                    setSourceType(e.target.value as TicketSourceType)
+                  }
+                >
+                  <option value="internal">{SOURCE_TYPE_LABELS.internal}</option>
+                  <option value="external">{SOURCE_TYPE_LABELS.external}</option>
+                </select>
+                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                  {sourceType === "external"
+                    ? 'הכסף נגבה ע"י המפיק'
+                    : 'הכסף נגבה ע"י המועדון'}
+                </div>
+              </div>
+            )}
           </div>
           {showCommission && (
             <div className="form-row single">
@@ -588,15 +639,18 @@ export function EventSummaryPage() {
     price: number,
     quantity: number,
     source: string,
+    _sourceType: TicketSourceType,
     commission: number,
   ) {
     if (!summary) return;
+    // Box-office cash is always collected by the club.
     await insertTicket({
       summary_id: summary.id,
       kind: "box_office",
       price,
       quantity,
       source,
+      source_type: "internal",
       commission,
     });
     await reloadTickets();
@@ -605,6 +659,7 @@ export function EventSummaryPage() {
     price: number,
     quantity: number,
     source: string,
+    sourceType: TicketSourceType,
     commission: number,
   ) {
     if (!summary) return;
@@ -614,6 +669,7 @@ export function EventSummaryPage() {
       price,
       quantity,
       source,
+      source_type: sourceType,
       commission,
     });
     await reloadTickets();
@@ -632,6 +688,11 @@ export function EventSummaryPage() {
   );
   const boxOffice = useMemo(
     () => tickets.filter((t) => t.kind === "box_office"),
+    [tickets],
+  );
+  // Presale sold on an external site — the money went straight to the producer.
+  const externalPresale = useMemo(
+    () => tickets.filter(isExternalTicket),
     [tickets],
   );
 
@@ -668,6 +729,8 @@ export function EventSummaryPage() {
   const boxOfficeRevenue = subtotal(boxOffice);
   const totalTicketRevenue = presaleRevenue + boxOfficeRevenue;
   const presaleCommissions = commissionSum(presale);
+  const externalPresaleRevenue = subtotal(externalPresale);
+  const externalPresaleCommissions = commissionSum(externalPresale);
   const ozenCommissionTotal = commissionSum(
     presale.filter((r) => r.source === OZEN_SOURCE),
   );
@@ -685,17 +748,6 @@ export function EventSummaryPage() {
   const campaignPct = event?.campaign ?? 0;
   const campaignAmountN = event?.campaign_amount ?? 0;
   const clubCampaignExpense = campaignAmountN * ((100 - campaignPct) / 100);
-  const ticketBaseForDeal =
-    presaleRevenue - presaleCommissions + boxOfficeRevenue;
-  const clubTicketShare = event
-    ? clubTicketShareOf(event, ticketBaseForDeal)
-    : 0;
-  const dealLabelText = event ? dealLabel(event) : "—";
-  const producerDealLabelText =
-    event && event.deal_type === "split" && event.deal != null
-      ? `${100 - event.deal}%`
-      : dealLabelText;
-  const clubTicketIncome = clubTicketShare + ozenCommissionTotal;
   const stereoRecordN = Number(stereoRecord) || 0;
   const channelsRecordN = Number(channelsRecord) || 0;
   const lightmanN = Number(lightman) || 0;
@@ -710,6 +762,28 @@ export function EventSummaryPage() {
     acumN + stereoRecordN + channelsRecordN + lightmanN;
   // Card-bottom display total = everything in the card.
   const additionalExpensesTotal = fixedAdditionalTotal + extraExpensesTotal;
+
+  const settlement = event
+    ? computeSettlement(event, {
+        presaleRevenue,
+        presaleCommissions,
+        boxOfficeRevenue,
+        externalPresaleRevenue,
+        externalPresaleCommissions,
+        producerAdditionalExpenses: additionalExpensesTotal,
+      })
+    : null;
+
+  const ticketBaseForDeal = settlement?.ticketBase ?? 0;
+  const clubTicketShare = settlement?.clubTicketShare ?? 0;
+  const externalHeldByProducer = settlement?.externalHeldByProducer ?? 0;
+  const clubExternalShare = settlement?.clubExternalShare ?? null;
+  const dealLabelText = event ? dealLabel(event) : "—";
+  const producerDealLabelText =
+    event && event.deal_type === "split" && event.deal != null
+      ? `${100 - event.deal}%`
+      : dealLabelText;
+  const clubTicketIncome = clubTicketShare + ozenCommissionTotal;
   // Extra expenses are paid by the club but billed to the producer — like the
   // fixed items above. The club is reimbursed (income side) so they cancel out
   // the matching club expense; the producer absorbs them in `producerExpenses`.
@@ -728,6 +802,8 @@ export function EventSummaryPage() {
       box_office_revenue: boxOfficeRevenue,
       presale_commissions: presaleCommissions,
       ozen_commission: ozenCommissionTotal,
+      external_presale_revenue: externalPresaleRevenue,
+      external_presale_commissions: externalPresaleCommissions,
       bar_total:
         (summary.bar_cash ?? 0) +
         (summary.bar_credit ?? 0) -
@@ -751,6 +827,8 @@ export function EventSummaryPage() {
     boxOfficeRevenue,
     presaleCommissions,
     ozenCommissionTotal,
+    externalPresaleRevenue,
+    externalPresaleCommissions,
     counterN,
     acumN,
     stereoRecordN,
@@ -761,16 +839,18 @@ export function EventSummaryPage() {
   ]);
 
   const producerCampaignPct = campaignPct;
-  const producerTicketShare =
-    event?.deal_type === "fit_price"
-      ? ticketBaseForDeal
-      : ticketBaseForDeal - clubTicketShare;
-  const producerCampaignExpense =
-    campaignAmountN * (producerCampaignPct / 100);
-  const producerExpenses =
-    producerCampaignExpense + fixedAdditionalTotal + extraExpensesTotal;
-  const producerNet = producerTicketShare - producerExpenses;
-  const producerNetExVat = producerNet / (1 + VAT_RATE);
+  const producerTicketShare = settlement?.producerTicketShare ?? 0;
+  const producerCampaignExpense = settlement?.producerCampaignExpense ?? 0;
+  const producerExpenses = settlement?.producerExpenses ?? 0;
+  // Signed balance: positive → the club pays the producer, negative → the
+  // producer transfers the difference to the club (they hold the external cash).
+  const producerNet = settlement?.net ?? 0;
+  const producerOwesClub = producerNet < 0;
+  const settlementAmount = Math.abs(producerNet);
+  const settlementAmountExVat = Math.abs(settlement?.netExVat ?? 0);
+  const settlementLabel = producerOwesClub
+    ? "להעברה מהמפיק למועדון"
+    : "נטו למפיק";
 
   if (loading) return <div className="empty">טוען…</div>;
   if (!event) {
@@ -829,6 +909,7 @@ export function EventSummaryPage() {
                 <th>מחיר</th>
                 <th>כמות</th>
                 <th>מקור</th>
+                <th>סוג</th>
                 <th>עמלה</th>
                 <th>סה"כ</th>
                 <th></th>
@@ -858,6 +939,12 @@ export function EventSummaryPage() {
             </>
           )}
         </div>
+        {externalHeldByProducer > 0 && (
+          <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
+            מתוכן מכירות באתר חיצוני (נגבו ע"י המפיק):{" "}
+            <span dir="ltr">{formatMoney(externalHeldByProducer)}</span>
+          </div>
+        )}
 
         <h3 style={{ fontSize: 14, marginTop: 20, marginBottom: 8 }}>קופה</h3>
         <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
@@ -1138,6 +1225,20 @@ export function EventSummaryPage() {
               חלק המועדון מהכרטיסים:{" "}
               <span dir="ltr">{formatMoney(clubTicketShare)}</span>
             </div>
+            {externalHeldByProducer > 0 && (
+              <>
+                <div className="muted" style={{ fontSize: 13 }}>
+                  ‎מתוך הבסיס — מכירות באתר חיצוני (בידי המפיק):{" "}
+                  <span dir="ltr">{formatMoney(externalHeldByProducer)}</span>
+                </div>
+                {clubExternalShare != null && (
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    ‎מתוכן חלק המועדון (להעברה מהמפיק):{" "}
+                    <span dir="ltr">{formatMoney(clubExternalShare)}</span>
+                  </div>
+                )}
+              </>
+            )}
             {ozenCommissionTotal > 0 && (
               <div>
                 החזר עמלת אתר האוזן:{" "}
@@ -1410,13 +1511,27 @@ export function EventSummaryPage() {
             gap: 4,
           }}
         >
+          {externalHeldByProducer > 0 && (
+            <>
+              <div>
+                נגבה ע"י המפיק (מכירות באתר חיצוני):{" "}
+                <span dir="ltr">− {formatMoney(externalHeldByProducer)}</span>
+              </div>
+              {clubExternalShare != null && (
+                <div className="muted" style={{ fontSize: 13 }}>
+                  ‎מתוכן חלק המועדון לפי הדיל ({dealLabelText}):{" "}
+                  <span dir="ltr">{formatMoney(clubExternalShare)}</span>
+                </div>
+              )}
+            </>
+          )}
           <div style={{ fontWeight: 600, fontSize: 15 }}>
-            נטו למפיק (כולל מע"מ):{" "}
-            <span dir="ltr">{formatMoney(producerNet)}</span>
+            {settlementLabel} (כולל מע"מ):{" "}
+            <span dir="ltr">{formatMoney(settlementAmount)}</span>
           </div>
           <div className="muted" style={{ fontSize: 13 }}>
-            נטו למפיק (לא כולל מע"מ):{" "}
-            <span dir="ltr">{formatMoney(producerNetExVat)}</span>
+            {settlementLabel} (לא כולל מע"מ):{" "}
+            <span dir="ltr">{formatMoney(settlementAmountExVat)}</span>
             <span style={{ marginInlineStart: 6 }}>
               (מע"מ <span dir="ltr">{Math.round(VAT_RATE * 100)}%</span>)
             </span>

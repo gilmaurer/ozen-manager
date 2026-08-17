@@ -8,8 +8,14 @@ import type {
   SummaryExtraExpenseRow,
   SummaryTicketRow,
 } from "../../db/types";
-import { OZEN_SOURCE, VAT_RATE, ozenCommission } from "./summariesRepo";
-import { clubTicketShareOf, dealLabel } from "../events/dealCalc";
+import {
+  OZEN_SOURCE,
+  VAT_RATE,
+  isExternalTicket,
+  ozenCommission,
+} from "./summariesRepo";
+import { computeSettlement } from "./settlement";
+import { dealLabel } from "../events/dealCalc";
 import invoiceLogoUrl from "../../assets/invoice-logo.png";
 import invoiceTemplate from "./invoiceTemplate.html?raw";
 
@@ -109,20 +115,12 @@ export function computeInvoice(
     return a.localeCompare(b, "he");
   });
 
-  const presaleNetTotal = presale.reduce(
-    (s, t) => s + t.price * t.quantity - rowCommission(t),
-    0,
-  );
+  const externalPresale = presale.filter(isExternalTicket);
+  const externalSources = new Set(externalPresale.map((t) => t.source));
+
+  const presaleRevenue = presale.reduce((s, t) => s + t.price * t.quantity, 0);
+  const presaleCommissions = presale.reduce((s, t) => s + rowCommission(t), 0);
   const boxRevenue = boxOffice.reduce((s, t) => s + t.price * t.quantity, 0);
-  const ticketBase = presaleNetTotal + boxRevenue;
-
-  const clubShare = clubTicketShareOf(event, ticketBase);
-  const producerTicketShare =
-    event.deal_type === "fit_price" ? ticketBase : ticketBase - clubShare;
-
-  const campaignAmount = event.campaign_amount ?? 0;
-  const campaignPct = event.campaign ?? 0;
-  const producerCampaign = campaignAmount * (campaignPct / 100);
 
   const acum = summary.acum ?? 0;
   const stereo = summary.stereo_record ?? 0;
@@ -133,38 +131,52 @@ export function computeInvoice(
     0,
   );
 
-  const producerNet =
-    producerTicketShare -
-    producerCampaign -
-    acum -
-    stereo -
-    channels -
-    lightman -
-    extraExpensesTotal;
-  const producerNetExVat = producerNet / (1 + VAT_RATE);
+  const s = computeSettlement(event, {
+    presaleRevenue,
+    presaleCommissions,
+    boxOfficeRevenue: boxRevenue,
+    externalPresaleRevenue: externalPresale.reduce(
+      (acc, t) => acc + t.price * t.quantity,
+      0,
+    ),
+    externalPresaleCommissions: externalPresale.reduce(
+      (acc, t) => acc + rowCommission(t),
+      0,
+    ),
+    producerAdditionalExpenses:
+      acum + stereo + channels + lightman + extraExpensesTotal,
+  });
+
+  const producerOwesClub = s.net < 0;
 
   return {
     presale,
     boxOffice,
     presaleSources,
-    ticketBase,
+    externalSources,
+    ticketBase: s.ticketBase,
     boxRevenue,
-    clubShare,
-    producerTicketShare,
-    producerCampaign,
+    clubShare: s.clubTicketShare,
+    producerTicketShare: s.producerTicketShare,
+    producerCampaign: s.producerCampaignExpense,
     acum,
     stereo,
     channels,
     lightman,
     extraExpenses,
-    producerNet,
-    producerNetExVat,
+    externalHeldByProducer: s.externalHeldByProducer,
+    clubExternalShare: s.clubExternalShare,
+    producerOwesClub,
+    /** Unsigned settlement amount; `producerOwesClub` says which way it flows. */
+    settlementAmount: Math.abs(s.net),
+    settlementAmountExVat: Math.abs(s.netExVat),
   };
 }
 
 function renderPresaleBlocks(
   presale: SummaryTicketRow[],
   sources: string[],
+  externalSources: Set<string>,
 ): string {
   return sources
     .map((source) => {
@@ -193,9 +205,12 @@ function renderPresaleBlocks(
              </tr>`,
         )
         .join("");
+      const externalNote = externalSources.has(source)
+        ? ' <span style="font-weight:400">— מכירה חיצונית, נגבתה ע"י המפיק</span>'
+        : "";
       return `
         <div class="source-block">
-          <div class="source-title">${escapeHtml(source)}</div>
+          <div class="source-title">${escapeHtml(source)}${externalNote}</div>
           <table class="tier-table">
             <tbody>
               ${tierRows}
@@ -251,6 +266,7 @@ function renderDeductions(
   channels: number,
   lightman: number,
   extraExpenses: SummaryExtraExpenseRow[],
+  externalHeldByProducer: number,
 ): string {
   const rows: Array<[string, number]> = [];
   if (producerCampaign > 0) rows.push(["חלק המפיק מהקמפיין", producerCampaign]);
@@ -261,6 +277,13 @@ function renderDeductions(
   for (const e of extraExpenses) {
     const amount = Number(e.amount) || 0;
     if (amount > 0) rows.push([escapeHtml(e.name?.trim() || "הוצאה"), amount]);
+  }
+  // Money the producer already collected on an external site.
+  if (externalHeldByProducer > 0) {
+    rows.push([
+      'נגבה ע"י המפיק (מכירות באתר חיצוני)',
+      externalHeldByProducer,
+    ]);
   }
   if (rows.length === 0) return "";
   return `
@@ -292,7 +315,7 @@ function buildInvoiceHtml(
   const i = computeInvoice(event, summary, tickets, extraExpenses);
 
   const presaleBlocks =
-    renderPresaleBlocks(i.presale, i.presaleSources) ||
+    renderPresaleBlocks(i.presale, i.presaleSources, i.externalSources) ||
     '<div class="empty">אין מכירה מוקדמת</div>';
   const boxBlock = renderBoxBlock(i.boxOffice, i.boxRevenue);
   const deductionsHtml = renderDeductions(
@@ -302,6 +325,7 @@ function buildInvoiceHtml(
     i.channels,
     i.lightman,
     i.extraExpenses,
+    i.externalHeldByProducer,
   );
 
   return fillTemplate(invoiceTemplate, {
@@ -325,11 +349,27 @@ function buildInvoiceHtml(
              <td>חלק המועדון (${escapeHtml(dealLabel(event))})</td>
              <td class="amount neg">- ${fmtMoney(i.clubShare)}</td>
            </tr>`,
+    EXTERNAL_SHARE_ROW:
+      i.externalHeldByProducer > 0 && i.clubExternalShare != null
+        ? `<tr>
+             <td>‎מתוכם חלק המועדון ממכירות באתר חיצוני (${escapeHtml(
+               dealLabel(event),
+             )})</td>
+             <td class="amount">${fmtMoney(i.clubExternalShare)}</td>
+           </tr>`
+        : "",
     PRODUCER_TICKET_SHARE: fmtMoney(i.producerTicketShare),
     DEDUCTIONS_HTML: deductionsHtml,
-    PRODUCER_NET: fmtMoney(i.producerNet),
+    GRAND_TOTAL_CLASS: i.producerOwesClub ? "owes" : "",
+    GRAND_TOTAL_LABEL: i.producerOwesClub
+      ? 'סה"כ להעברה מהמפיק למועדון (כולל מע"מ)'
+      : 'סה"כ תשלום לאמן (כולל מע"מ)',
+    PRODUCER_NET: fmtMoney(i.settlementAmount),
     VAT_PCT: String(Math.round(VAT_RATE * 100)),
-    PRODUCER_NET_EX_VAT: fmtMoney(i.producerNetExVat),
+    PRODUCER_NET_EX_VAT: fmtMoney(i.settlementAmountExVat),
+    FOOTER_TEXT: i.producerOwesClub
+      ? 'אנא העבירו את הסכום לחשבון האוזן השלישית לייב בע"מ ח.פ 514165398 ושלחו אישור העברה במייל חוזר'
+      : "אנא העבירו במייל חוזר דרישת תשלום / חשבונית עבור האוזן השלישית לייב בע\"מ ח.פ 514165398",
   });
 }
 

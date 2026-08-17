@@ -2,6 +2,7 @@ import type {
   EventSummaryRow,
   SummaryExtraExpenseRow,
   SummaryTicketRow,
+  TicketSourceType,
 } from "../../db/types";
 import { supabase } from "../../db/supabase";
 import { withRetry } from "../../services/network";
@@ -19,6 +20,11 @@ export function ozenCommission(price: number, quantity: number): number {
   return round2(price * quantity * OZEN_COMMISSION_RATE);
 }
 
+export const SOURCE_TYPE_LABELS: Record<TicketSourceType, string> = {
+  internal: "פנימי",
+  external: "חיצוני",
+};
+
 /** A ticketing source the presale CSV upload can import from. */
 export interface TicketSourceConfig {
   key: string; // stored `source` value on summary_tickets
@@ -27,6 +33,7 @@ export interface TicketSourceConfig {
   validStatuses: string[]; // lowercased statuses to keep (others skipped)
   priceHeader: string; // CSV column header holding the per-ticket price
   commissionRate: number; // fraction of revenue charged as commission
+  sourceType: TicketSourceType; // who collected the money
 }
 
 export const TICKET_SOURCES: TicketSourceConfig[] = [
@@ -37,6 +44,7 @@ export const TICKET_SOURCES: TicketSourceConfig[] = [
     validStatuses: ["completed", "processing"],
     priceHeader: "Ticket Total",
     commissionRate: OZEN_COMMISSION_RATE,
+    sourceType: "internal",
   },
   {
     key: GOOUT_SOURCE,
@@ -45,8 +53,17 @@ export const TICKET_SOURCES: TicketSourceConfig[] = [
     validStatuses: ["accepted"],
     priceHeader: "payment_sum",
     commissionRate: 0,
+    sourceType: "internal",
   },
 ];
+
+/** True for presale rows whose money went straight to the producer. */
+export function isExternalTicket(t: {
+  kind: string;
+  source_type?: TicketSourceType | null;
+}): boolean {
+  return t.kind === "presale" && t.source_type === "external";
+}
 
 export async function getSummaryForEvent(
   eventId: number,
@@ -133,6 +150,7 @@ export interface TicketInput {
   price: number;
   quantity: number;
   source: string;
+  source_type: TicketSourceType;
   commission: number;
 }
 
@@ -154,6 +172,7 @@ export async function updateTicket(
     price?: number;
     quantity?: number;
     source?: string;
+    source_type?: TicketSourceType;
     commission?: number;
   },
 ): Promise<void> {
@@ -241,6 +260,10 @@ export interface SummaryAggregate {
   box_office_revenue: number;
   presale_commissions: number;
   ozen_commission: number;
+  // Subset of the presale figures above sold on an external site — money the
+  // producer collected directly. Used to net the producer settlement.
+  external_presale_revenue: number;
+  external_presale_commissions: number;
   bar_total: number;
   // Gross bar income (bar_cash + bar_credit) before VAT / operating / expenses.
   // Used for the "בר לראש" (bar per head) metric.
@@ -290,6 +313,8 @@ export async function listSummaryAggregates(): Promise<
     box_office_revenue: number;
     presale_commissions: number;
     ozen_commission: number;
+    external_presale_revenue: number;
+    external_presale_commissions: number;
   }
   const empty = (): TicketAgg => ({
     count: 0,
@@ -298,6 +323,8 @@ export async function listSummaryAggregates(): Promise<
     box_office_revenue: 0,
     presale_commissions: 0,
     ozen_commission: 0,
+    external_presale_revenue: 0,
+    external_presale_commissions: 0,
   });
   const ticketsBySummary = new Map<number, TicketAgg>();
   for (const t of tickets) {
@@ -313,6 +340,10 @@ export async function listSummaryAggregates(): Promise<
       prev.presale_revenue += rev;
       prev.presale_commissions += comm;
       if (isOzen) prev.ozen_commission += comm;
+      if (isExternalTicket(t)) {
+        prev.external_presale_revenue += rev;
+        prev.external_presale_commissions += comm;
+      }
     } else {
       prev.box_office_revenue += rev;
     }
@@ -335,6 +366,8 @@ export async function listSummaryAggregates(): Promise<
       box_office_revenue: agg.box_office_revenue,
       presale_commissions: agg.presale_commissions,
       ozen_commission: agg.ozen_commission,
+      external_presale_revenue: agg.external_presale_revenue,
+      external_presale_commissions: agg.external_presale_commissions,
       bar_total:
         (s.bar_cash ?? 0) + (s.bar_credit ?? 0) - (s.bar_expenses ?? 0),
       bar_gross: (s.bar_cash ?? 0) + (s.bar_credit ?? 0),
@@ -373,6 +406,7 @@ export async function replacePresaleTickets(
       price: r.price,
       quantity: r.quantity,
       source: source.key,
+      source_type: source.sourceType,
       commission: round2(r.price * r.quantity * source.commissionRate),
     }));
     const { error: insErr } = await supabase

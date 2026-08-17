@@ -55,6 +55,14 @@ export interface EventSummaryRow {
   updated_at: string;
 }
 
+/**
+ * Who physically collected the money for a ticket row.
+ * `internal` — the club collected it (its own site, GoOut, box office).
+ * `external` — sold on another site whose money went straight to the producer;
+ *              the club is owed its deal share of it.
+ */
+export type TicketSourceType = "internal" | "external";
+
 export interface SummaryTicketRow {
   id: number;
   summary_id: number;
@@ -62,6 +70,7 @@ export interface SummaryTicketRow {
   price: number;
   quantity: number;
   source: string;
+  source_type: TicketSourceType;
   commission: number;
 }
 

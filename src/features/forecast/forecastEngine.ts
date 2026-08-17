@@ -57,6 +57,8 @@ function averageAggregates(
     box_office_revenue: sum("box_office_revenue") / n,
     presale_commissions: sum("presale_commissions") / n,
     ozen_commission: sum("ozen_commission") / n,
+    external_presale_revenue: sum("external_presale_revenue") / n,
+    external_presale_commissions: sum("external_presale_commissions") / n,
     bar_total: sum("bar_total") / n,
     bar_gross: sum("bar_gross") / n,
     counter: counterAvg,

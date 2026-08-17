@@ -62,8 +62,11 @@ export function SendInvoiceModal({
       producer_name: event.producer_name ?? "",
       event_name: event.name ?? "",
       event_date: formatDDMYY(event.date),
-      amount_incl_vat: fmtMoney(calc.producerNet),
-      amount_ex_vat: fmtMoney(calc.producerNetExVat),
+      amount_label: calc.producerOwesClub
+        ? "סכום להעברה מהמפיק למועדון"
+        : "סכום לתשלום",
+      amount_incl_vat: fmtMoney(calc.settlementAmount),
+      amount_ex_vat: fmtMoney(calc.settlementAmountExVat),
       sender_name: sender.email,
     };
   }, [event, summary, tickets, extraExpenses, sender.email]);
