@@ -20,7 +20,7 @@
 
 **Authentication → URL Configuration → Redirect URLs → Add URL**:
 
-- לאתר: `https://manager.ozentelaviv.com/**` (או הכתובת שתיבחר)
+- לאתר: `https://manager.ozentelaviv.com/**` (הכתובת שאושרה)
 - לבדיקה במחשב: `http://localhost:1430/**`
 
 לא מוחקים כתובות קיימות ולא משנים את Site URL. התוכנה המותקנת משתמשת בהן.
