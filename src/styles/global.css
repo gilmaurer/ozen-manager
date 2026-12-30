@@ -786,3 +786,50 @@ label {
   padding: 4px 12px;
   font-size: 13px;
 }
+
+/* Phone width: only reachable on the website — the desktop window's minimum
+   width is 960px. The sidebar becomes a compact bar above the page. */
+@media (max-width: 700px) {
+  .layout {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  .sidebar {
+    flex: 0 0 auto;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 8px;
+    border-inline-start: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-logo { order: -2; width: 36px; height: 36px; margin: 0; }
+  .sidebar-version { display: none; }
+  .sidebar-footer {
+    order: -1;
+    flex: 1 1 calc(100% - 50px);
+    flex-direction: row;
+    justify-content: flex-end;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border-top: none;
+  }
+  .theme-toggle { width: auto; white-space: nowrap; }
+  .user-chip-wrap { min-width: 0; }
+  .user-popover {
+    bottom: auto;
+    top: calc(100% + 8px);
+    inset-inline-start: auto;
+    width: 240px;
+  }
+  .nav-link { padding: 6px 7px; font-size: 14px; }
+
+  .main { flex: 1 1 auto; min-height: 0; padding: 14px 12px; }
+  .page-header { flex-wrap: wrap; }
+  .form-row { grid-template-columns: 1fr; }
+  td select,
+  td input:not([type="checkbox"]) { min-width: 80px; }
+  .login-card { padding: 32px 24px; margin: 0 16px; }
+}

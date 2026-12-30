@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { GOOGLE_RENEWAL_NEEDS_CLICK } from "@platform/auth";
 import { supabase } from "../../db/supabase";
 
 // Only these Google accounts are allowed to send producer invoices via Gmail.
@@ -41,7 +42,8 @@ export function useSenderState(): SenderState {
         setState({ status: "not-allowed", email });
         return;
       }
-      if (!token) {
+      // On the web a missing token is renewed inside the page when sending.
+      if (!token && !GOOGLE_RENEWAL_NEEDS_CLICK) {
         setState({ status: "no-token", email });
         return;
       }

@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "dev:web": "vite --mode web",
+    "build:web": "tsc -p tsconfig.web.json && vite build --mode web",
+    "preview:web": "vite preview --mode web",
     "preview": "vite preview",
     "tauri": "tauri"
   },

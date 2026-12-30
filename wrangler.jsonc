@@ -1,0 +1,12 @@
+// Cloudflare Workers static hosting for the website (dist-web/). No server code.
+// Build with `npm run build:web`; `npm run build` is the desktop bundle.
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "ozen-manager",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "manager.ozentelaviv.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist-web",
+    "not_found_handling": "single-page-application"
+  }
+}

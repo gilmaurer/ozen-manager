@@ -19,9 +19,13 @@ import { SettingsPage } from "./features/settings/SettingsPage";
 import { StaffPage } from "./features/staff/StaffPage";
 import { EventSummaryPage } from "./features/summaries/EventSummaryPage";
 import { PaymentsPage } from "./features/payments/PaymentsPage";
-import { UpdaterProvider } from "./features/updates/UpdaterProvider";
-import { UpdateBanner } from "./features/updates/UpdateBanner";
-import { UpdateCheckButton } from "./features/updates/UpdateCheckButton";
+import { signOut } from "@platform/auth";
+import {
+  GoogleRenewalDialog,
+  UpdateBanner,
+  UpdateCheckButton,
+  UpdaterProvider,
+} from "@platform/components";
 import { WhatsNewGate } from "./features/changelog/WhatsNewGate";
 import { BackButton } from "./components/BackButton";
 import { ScrollRestorer } from "./components/ScrollRestorer";
@@ -99,7 +103,7 @@ function UserChip() {
   async function handleSignOut() {
     setOpen(false);
     if (!(await ask("להתנתק?"))) return;
-    await supabase.auth.signOut();
+    await signOut();
   }
 
   return (
@@ -246,6 +250,7 @@ export default function App() {
               <UpdateBanner />
               <OfflineBanner />
               <WhatsNewGate />
+              <GoogleRenewalDialog />
               <ScrollRestorer mainRef={mainRef} />
               <div className="layout">
                 <Sidebar />

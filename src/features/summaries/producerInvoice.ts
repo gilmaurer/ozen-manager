@@ -1,7 +1,7 @@
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
-import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { savePdf } from "@platform/files";
+import type { SavedFile } from "../../platform/types";
 import type {
   EventSummaryRow,
   EventWithProducer,
@@ -474,20 +474,12 @@ export async function generateProducerInvoicePdf(
   }
 }
 
-export interface ProducerInvoiceSaveResult {
-  /** The path the user picked in the save dialog. */
-  requestedPath: string;
-  /** The path actually written — differs from requestedPath when the picked
-   *  file was locked (open elsewhere) and we fell back to a suffixed name. */
-  savedPath: string;
-}
-
 export async function downloadProducerInvoice(
   event: EventWithProducer,
   summary: EventSummaryRow,
   tickets: SummaryTicketRow[],
   extraExpenses: SummaryExtraExpenseRow[] = [],
-): Promise<ProducerInvoiceSaveResult | null> {
+): Promise<SavedFile | null> {
   const bytes = await generateProducerInvoicePdf(
     event,
     summary,
@@ -495,15 +487,5 @@ export async function downloadProducerInvoice(
     extraExpenses,
   );
   const safeName = (event.name ?? "event").replace(/[\\/:*?"<>|]/g, "_");
-  const defaultPath = `סיכום_אירוע_${safeName}_${event.date}.pdf`;
-  const path = await save({
-    defaultPath,
-    filters: [{ name: "PDF", extensions: ["pdf"] }],
-  });
-  if (!path) return null;
-  const savedPath = await invoke<string>("write_file_bytes", {
-    path,
-    bytes: Array.from(bytes),
-  });
-  return { requestedPath: path, savedPath };
+  return savePdf(`סיכום_אירוע_${safeName}_${event.date}.pdf`, bytes);
 }
