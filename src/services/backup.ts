@@ -1,7 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
+import { uploadBackup } from "@platform/drive";
 import * as XLSX from "xlsx";
 import { supabase } from "../db/supabase";
-import { withFreshProviderToken } from "./googleReauth";
+import { GoogleClickNeededError, withFreshProviderToken } from "./googleReauth";
 
 const MISSING_TOKEN = "missing Google access token";
 const PAYMENT_STATUSES = [
@@ -14,7 +14,8 @@ const PAYMENT_STATUSES = [
 export type BackupResult =
   | { ok: true }
   | { ok: false; disabled: true }
-  | { ok: false; disabled: false; message: string };
+  | { ok: false; disabled: false; needsClick: true }
+  | { ok: false; disabled: false; needsClick?: false; message: string };
 
 type Row = Record<string, unknown>;
 
@@ -81,19 +82,22 @@ function timestampedFileName(): string {
   return `ozen-manager-${y}-${mo}-${d}-${h}-${mi}.xlsx`;
 }
 
-export async function runBackup(): Promise<BackupResult> {
+// `background`: started by the daily timer, not by a click.
+export async function runBackup({
+  background = false,
+}: { background?: boolean } = {}): Promise<BackupResult> {
   try {
     const bytes = await generateXlsxBytes();
     const fileName = timestampedFileName();
-    await withFreshProviderToken(async (token) => {
-      await invoke("drive_backup", {
-        xlsxBytes: Array.from(bytes),
-        accessToken: token,
-        fileName,
-      });
-    });
+    await withFreshProviderToken(
+      (token) => uploadBackup(bytes, fileName, token),
+      { background },
+    );
     return { ok: true };
   } catch (e: unknown) {
+    if (e instanceof GoogleClickNeededError) {
+      return { ok: false, disabled: false, needsClick: true };
+    }
     const message =
       typeof e === "string"
         ? e

@@ -5,7 +5,7 @@ import type {
   SummaryExtraExpenseRow,
   SummaryTicketRow,
 } from "../../db/types";
-import { supabase } from "../../db/supabase";
+import { signOut } from "@platform/auth";
 import { sendMailViaGmail } from "../../services/gmail";
 import { withFreshProviderToken } from "../../services/googleReauth";
 import {
@@ -139,7 +139,7 @@ export function SendInvoiceModal({
 
   async function handleReauth() {
     try {
-      await supabase.auth.signOut();
+      await signOut();
     } finally {
       onClose();
     }

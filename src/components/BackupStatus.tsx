@@ -6,6 +6,7 @@ type State =
   | { kind: "idle" }
   | { kind: "running" }
   | { kind: "done"; at: Date }
+  | { kind: "needs-click" }
   | { kind: "error"; message: string };
 
 const TIME_FMT = new Intl.DateTimeFormat("he-IL", {
@@ -46,7 +47,7 @@ export function BackupStatus() {
     }, FLASH_MS);
   }, []);
 
-  const runNow = useCallback(async () => {
+  const runNow = useCallback(async (background = false) => {
     if (runningRef.current) return;
     if (revertTimerRef.current != null) {
       window.clearTimeout(revertTimerRef.current);
@@ -54,7 +55,7 @@ export function BackupStatus() {
     }
     runningRef.current = true;
     setState({ kind: "running" });
-    const res = await runBackup();
+    const res = await runBackup({ background });
     runningRef.current = false;
     if (res.ok) {
       const now = new Date();
@@ -63,6 +64,8 @@ export function BackupStatus() {
       scheduleRevert();
     } else if (res.disabled) {
       setState({ kind: "idle" });
+    } else if (res.needsClick) {
+      setState({ kind: "needs-click" });
     } else {
       setState({ kind: "error", message: res.message });
       scheduleRevert();
@@ -80,7 +83,7 @@ export function BackupStatus() {
       const last = readLastBackup();
       const stale = !last || Date.now() - last.getTime() >= DAY_MS;
       if (!stale) return;
-      await runNow();
+      await runNow(true);
     }
 
     void maybeAutoRun();
@@ -109,6 +112,9 @@ export function BackupStatus() {
     label = "מייצא…";
   } else if (state.kind === "done") {
     label = `יוצא ב-${TIME_FMT.format(state.at)}`;
+  } else if (state.kind === "needs-click") {
+    label = "גיבוי ממתין — לחצו";
+    title = "הגיבוי היומי ל-Drive מחכה לחידוש החיבור ל-Google";
   } else if (state.kind === "error") {
     label = "שגיאה בייצוא";
     className += " backup-status-error";

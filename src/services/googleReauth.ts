@@ -4,90 +4,36 @@
 // the `provider_token` on its own session refresh cycle, so Drive / Gmail
 // calls start returning 401 an hour after sign-in.
 //
-// silentlyRefreshGoogleToken() re-runs the same loopback OAuth flow as
-// LoginPage, but with `prompt=none` and a `login_hint` — Google returns a
-// fresh token without showing any dialogs if the browser still has a
-// valid Google session. Returns the new provider_token, or null if the
-// silent attempt failed (user signed out of Google in the browser, session
-// expired on Google's side, network error, timeout, etc.).
+// How a new token is obtained differs per platform (see src/platform/):
+//   desktop — re-runs the loopback OAuth flow with `prompt=none`, no dialogs.
+//             Null if it failed (user signed out of Google in the browser,
+//             timeout, etc.).
+//   web     — asks the user to click, then uses a small Google window. Throws a
+//             Hebrew message if the user cancelled.
 //
 // withFreshProviderToken() is a convenience wrapper: runs the given
 // operation with the current token, and on 401 refreshes once and retries.
 
-import { invoke } from "@tauri-apps/api/core";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { supabase } from "../db/supabase";
+import {
+  currentGoogleToken,
+  GOOGLE_RENEWAL_NEEDS_CLICK,
+  renewGoogleToken,
+} from "@platform/auth";
 
-const SILENT_TIMEOUT_MS = 15000;
+/** A background job needs a new token, but only a click can get one (web). */
+export class GoogleClickNeededError extends Error {}
 
 let inFlight: Promise<string | null> | null = null;
 
-export async function silentlyRefreshGoogleToken(): Promise<string | null> {
+function refreshGoogleToken(background: boolean): Promise<string | null> {
+  if (background && GOOGLE_RENEWAL_NEEDS_CLICK) {
+    return Promise.reject(new GoogleClickNeededError());
+  }
   if (inFlight) return inFlight;
-  inFlight = runSilentRefresh().finally(() => {
+  inFlight = renewGoogleToken().finally(() => {
     inFlight = null;
   });
   return inFlight;
-}
-
-async function runSilentRefresh(): Promise<string | null> {
-  const unlistenFns: UnlistenFn[] = [];
-  try {
-    const { data: userData } = await supabase.auth.getUser();
-    const email = userData.user?.email ?? undefined;
-
-    const port = await invoke<number>("start_auth_listener");
-    const redirectTo = `http://localhost:${port}/auth/callback`;
-
-    let resolveCode: (value: string | null) => void;
-    const codePromise = new Promise<string | null>((resolve) => {
-      resolveCode = resolve;
-    });
-    const timer = setTimeout(() => resolveCode(null), SILENT_TIMEOUT_MS);
-
-    unlistenFns.push(
-      await listen<string>("auth-code-received", (ev) => {
-        clearTimeout(timer);
-        resolveCode(ev.payload);
-      }),
-    );
-    unlistenFns.push(
-      await listen<string>("auth-code-error", () => {
-        clearTimeout(timer);
-        resolveCode(null);
-      }),
-    );
-
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo,
-        skipBrowserRedirect: true,
-        scopes:
-          "https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file",
-        queryParams: {
-          prompt: "none",
-          ...(email ? { login_hint: email } : {}),
-        },
-      },
-    });
-    if (error || !data?.url) return null;
-
-    await openUrl(data.url);
-
-    const code = await codePromise;
-    if (!code) return null;
-
-    const { data: sessionData, error: xErr } =
-      await supabase.auth.exchangeCodeForSession(code);
-    if (xErr) return null;
-    return sessionData.session?.provider_token ?? null;
-  } catch {
-    return null;
-  } finally {
-    unlistenFns.forEach((fn) => fn());
-  }
 }
 
 export function isAuthError(e: unknown): boolean {
@@ -104,12 +50,12 @@ export function isAuthError(e: unknown): boolean {
 
 export async function withFreshProviderToken<T>(
   run: (token: string) => Promise<T>,
+  { background = false }: { background?: boolean } = {},
 ): Promise<T> {
-  const { data } = await supabase.auth.getSession();
-  let token = data.session?.provider_token ?? "";
+  let token = await currentGoogleToken();
 
   if (!token) {
-    const fresh = await silentlyRefreshGoogleToken();
+    const fresh = await refreshGoogleToken(background);
     if (!fresh) throw new Error("missing Google access token");
     token = fresh;
   }
@@ -118,7 +64,7 @@ export async function withFreshProviderToken<T>(
     return await run(token);
   } catch (e) {
     if (!isAuthError(e)) throw e;
-    const fresh = await silentlyRefreshGoogleToken();
+    const fresh = await refreshGoogleToken(background);
     if (!fresh) throw e;
     return await run(fresh);
   }

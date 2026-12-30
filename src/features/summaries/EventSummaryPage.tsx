@@ -42,9 +42,9 @@ import { listJobTitles } from "../staff/jobTitlesRepo";
 import { CsvUploadModal } from "./CsvUploadModal";
 import { downloadProducerInvoice } from "./producerInvoice";
 import { SendInvoiceModal } from "./SendInvoiceModal";
+import { signOut } from "@platform/auth";
 import { useSenderState } from "./emailInvoice";
 import { getProducer } from "../producers/producersRepo";
-import { supabase } from "../../db/supabase";
 import type { EventForecastRow } from "../../db/types";
 import { freezeForecast } from "../forecast/forecastsRepo";
 import { listAllEventTypeStaff } from "./settingsRepo";
@@ -1395,7 +1395,7 @@ export function EventSummaryPage() {
                     const ok = await ask(
                       'כדי לשלוח מייל יש להתחבר מחדש עם Google (לאישור הרשאת שליחת דואר). להתנתק עכשיו?',
                     );
-                    if (ok) await supabase.auth.signOut();
+                    if (ok) await signOut();
                     return;
                   }
                   if (!producerEmail) return;

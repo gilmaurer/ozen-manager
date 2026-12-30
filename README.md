@@ -37,6 +37,13 @@ npm run tauri dev
 
 The first Rust build takes 30–60 seconds; subsequent runs are fast. The app opens a native window, goes through AuthGate → LoginPage, and uses a localhost loopback OAuth flow to sign you in with Google.
 
+## Run as a website
+```sh
+npm run dev:web      # http://localhost:1430
+npm run build:web    # output in dist-web/
+```
+Same code, same Supabase project. The return URL must be listed in Supabase under Authentication → URL Configuration → Redirect URLs. Details: `src/platform/README.md`; go-live guide (Hebrew): `docs/web/README.he.md`.
+
 ## Build a distributable
 ```sh
 npm run tauri build
@@ -61,6 +68,7 @@ src/
     staff/                   # ניהול צוות
     shifts/                  # used inside event detail
     updates/                 # auto-updater banner + provider
+  platform/                  # desktop / web differences, imported as @platform/*
   services/
     network.ts               # withRetry (fetch-level retries)
     enums.tsx                # enum provider (statuses, event types)

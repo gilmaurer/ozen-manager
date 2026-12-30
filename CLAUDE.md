@@ -19,6 +19,11 @@ Desktop app for night club management (events, dashboard, staff, shifts, produce
 - All Supabase access goes through `src/db/supabase.ts` → `supabase` client. Repos in `*/repo.ts` wrap calls in `withRetry()` from `src/services/network.ts`.
 - Row types in `src/db/types.ts`. Keep DB row shape and TS type in lock-step when the Supabase schema changes.
 
+## Desktop and web from one codebase
+- The same React app ships as the Tauri desktop app (`npm run build` → `dist/`) and as a website (`npm run build:web` → `dist-web/`, Cloudflare Workers static assets via `wrangler.jsonc`).
+- Platform differences live only in `src/platform/desktop/` and `src/platform/web/`, imported as `@platform/*`. See `src/platform/README.md`. Never import `@tauri-apps/*` elsewhere (exception: `src/features/updates/`, desktop-only).
+- Setup and go-live steps for the website: `docs/web/README.he.md`.
+
 ## Language convention (important)
 - UI chrome is **Hebrew**. HTML root is `<html lang="he" dir="rtl">`.
 - User-entered values may be Hebrew, English, or mixed — any component rendering a user value adds `dir="auto"` and the `.row-value` class (which sets `unicode-bidi: plaintext`). Same for form `<input>` / `<textarea>` fields holding user text.
@@ -74,13 +79,17 @@ create policy "allowed users can write" on public.your_table for all    to authe
 
 `event_forecasts` holds frozen prediction snapshots — one per event, written the first time `freezeForecast` is called (`src/features/forecast/forecastsRepo.ts`). The summary page calls `freezeForecast` on mount; once a row exists it is never overwritten, so edits to source summaries do not ripple through to forecasts that already used them.
 
-## Auth flow
+## Auth flow (desktop)
+On the web, sign-in is a normal redirect back to `/?code=...` (`src/platform/web/auth.ts`).
+
 - First launch: `AuthGate` (`src/features/auth/AuthGate.tsx`) shows `LoginPage` — one "התחבר עם Google" button.
 - Click → Rust opens a localhost loopback listener (`start_auth_listener` in `src-tauri/src/auth_loopback.rs`), frontend asks Supabase for an OAuth URL with `redirectTo: http://localhost:<port>/auth/callback`, `skipBrowserRedirect: true`, and `access_type=offline` + `prompt=consent`. System browser opens; Google returns to the loopback; the captured code is exchanged via `supabase.auth.exchangeCodeForSession`.
 - Session persists in localStorage. Sign out via the sidebar user chip.
 
 ### Google token refresh
 Google `provider_token`s expire after ~1 hour and Supabase does not auto-refresh them. Drive / Gmail calls must go through `withFreshProviderToken()` from `src/services/googleReauth.ts` — it runs the given operation with the current token, and on 401 silently re-runs the loopback OAuth flow with `prompt=none` + `login_hint` to mint a fresh token without showing any dialogs (assuming Google still has an active session in the default browser), then retries once. If the silent refresh fails (user signed out of Google, timeout, etc.), the underlying error surfaces so the caller can fall back to an interactive re-login message.
+
+On the web a new token needs a click (popup rules), so `withFreshProviderToken()` shows `GoogleRenewalDialog` and a small Google window; the page never reloads. Background jobs pass `{ background: true }` so they never open it.
 
 Both `src/services/driveUpload.ts` (invoice upload) and `src/services/backup.ts` (nightly xlsx export) use this wrapper — any new code that invokes a Tauri command expecting a Google access token should too.
 
@@ -93,6 +102,7 @@ Both `src/services/driveUpload.ts` (invoice upload) and `src/services/backup.ts`
 ## Running
 - Dev: `npm run tauri dev` (rebuilds Rust on first run — slow; subsequent runs are fast).
 - Prod build: `npm run tauri build`.
+- Website: `npm run dev:web` (http://localhost:1430), `npm run build:web`.
 - Clear local session: sign out via the UI button, or clear site data for the app's web view.
 
 ## Drive backup (admin-only, auto + manual)
